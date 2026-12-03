@@ -173,14 +173,19 @@ function updateToolbar() {
     $('btnPreview').style.display = 'none';
     $('btnDuplicate').style.display = 'none';
     $('btnAdd').style.display = 'none';
+    $('btnSelectAll').style.display = '';
+    $('btnInvert').style.display = '';
     $('btnMulti').classList.add('active');
     $('btnDelete').classList.toggle('dim', checked.size === 0);
     $('btnRotate').classList.toggle('dim', checked.size === 0);
+    $('btnSelectAll').classList.toggle('dim', pages.length > 0 && checked.size === pages.length);
     return;
   }
   $('btnPreview').style.display = '';
   $('btnDuplicate').style.display = '';
   $('btnAdd').style.display = '';
+  $('btnSelectAll').style.display = 'none';
+  $('btnInvert').style.display = 'none';
   $('btnMulti').classList.remove('active');
   $('btnDelete').classList.remove('dim');
   $('btnRotate').classList.remove('dim');
@@ -470,6 +475,19 @@ $('btnMulti').addEventListener('click', () => {
   render();
 });
 
+$('btnSelectAll').addEventListener('click', () => {
+  if (!multiMode) return;
+  pages.forEach((p) => checked.add(p.id));
+  render();
+});
+$('btnInvert').addEventListener('click', () => {
+  if (!multiMode) return;
+  const next = new Set();
+  pages.forEach((p) => { if (!checked.has(p.id)) next.add(p.id); });
+  checked = next;
+  render();
+});
+
 /* ---------- Preview (continuous scroll, vertical or horizontal) ---------- */
 let previewIndex = -1;
 let previewDir = 'v';
@@ -670,7 +688,7 @@ if ('serviceWorker' in navigator) {
 }
 
 /* ---------- Version label + tap-to-update ---------- */
-const APP_VERSION = 'v9';
+const APP_VERSION = 'v10';
 document.querySelectorAll('.verBtn').forEach((b) => { b.textContent = APP_VERSION; });
 
 let toastTimer = null;
