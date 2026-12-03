@@ -293,8 +293,10 @@ $('filePdf').addEventListener('change', async (e) => {
   autosave(); render();
 });
 $('fileImages').addEventListener('change', async (e) => {
-  const files = e.target.files; e.target.value = '';
-  if (!files || !files.length) return;
+  // Copy the FileList BEFORE clearing the input: e.target.files is a live
+  // list, and setting value='' empties it in place.
+  const files = Array.from(e.target.files); e.target.value = '';
+  if (!files.length) return;
   pages = await pagesFromImages(files);
   selectedId = null;
   autosave(); render();
@@ -394,8 +396,8 @@ $('addImage').addEventListener('click', () => { closeAddSheet(); $('fileImageAdd
 $('addPdf').addEventListener('click', () => { closeAddSheet(); $('filePdfAdd').click(); });
 
 $('fileImageAdd').addEventListener('change', async (e) => {
-  const files = e.target.files; e.target.value = '';
-  if (!files || !files.length) return;
+  const files = Array.from(e.target.files); e.target.value = '';
+  if (!files.length) return;
   insertAt(await pagesFromImages(files));
 });
 $('filePdfAdd').addEventListener('change', async (e) => {
