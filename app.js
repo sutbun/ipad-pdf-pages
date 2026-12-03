@@ -498,8 +498,9 @@ function downloadFile(file) {
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 let pendingShareFiles = null;
-function showShareReady(files) {
+function showShareReady(files, label) {
   pendingShareFiles = files;
+  $('shareReadyLabel').textContent = label || '共有する';
   $('shareReady').hidden = false;
 }
 function hideShareReady() {
@@ -519,15 +520,15 @@ $('btnShareReady').addEventListener('click', async () => {
 });
 $('btnShareReadyClose').addEventListener('click', hideShareReady);
 
-async function shareFiles(files) {
+async function shareFiles(files, label) {
   if (navigator.canShare && navigator.canShare({ files })) {
     try { await navigator.share({ files }); return; }
     catch (e) {
       if (e && e.name === 'AbortError') return; // user cancelled the sheet
       // iOS only allows the share sheet right after a tap. A long build
       // (compression / image export) uses up that window, so the call is
-      // rejected: fall back to a "共有する" button the user taps to share.
-      showShareReady(files);
+      // rejected: fall back to a labelled button the user taps to share.
+      showShareReady(files, label);
       return;
     }
   }
@@ -547,7 +548,7 @@ $('sharePdf').addEventListener('click', async () => {
   closeShareSheet();
   try {
     const bytes = await buildPdfBytes();
-    await shareFiles([new File([bytes], 'document.pdf', { type: 'application/pdf' })]);
+    await shareFiles([new File([bytes], 'document.pdf', { type: 'application/pdf' })], 'PDFを共有');
   } catch (_) { toast('保存できませんでした'); }
 });
 $('sharePdfSmall').addEventListener('click', async () => {
@@ -559,9 +560,9 @@ $('sharePdfSmall').addEventListener('click', async () => {
     const normal = await buildPdfBytes();
     if (small.length >= normal.length) {
       toast('小さくなりませんでした');
-      await shareFiles([new File([normal], 'document.pdf', { type: 'application/pdf' })]);
+      await shareFiles([new File([normal], 'document.pdf', { type: 'application/pdf' })], 'PDFを共有');
     } else {
-      await shareFiles([new File([small], 'document-small.pdf', { type: 'application/pdf' })]);
+      await shareFiles([new File([small], 'document-small.pdf', { type: 'application/pdf' })], '圧縮PDFを共有');
     }
   } catch (_) { toast('保存できませんでした'); }
   finally { importing = false; hideBusy(); }
@@ -572,7 +573,7 @@ $('shareImages').addEventListener('click', async () => {
   importing = true; showBusy(pages.length);
   try {
     const files = await buildImageFiles(updateBusy);
-    await shareFiles(files);
+    await shareFiles(files, '画像を共有');
   } catch (_) { toast('保存できませんでした'); }
   finally { importing = false; hideBusy(); }
 });
@@ -583,7 +584,7 @@ $('shareZip').addEventListener('click', async () => {
   try {
     const images = await buildImageFiles(updateBusy);
     const zip = await buildZipFile(images);
-    await shareFiles([zip]);
+    await shareFiles([zip], 'ZIPを共有');
   } catch (_) { toast('保存できませんでした'); }
   finally { importing = false; hideBusy(); }
 });
@@ -922,7 +923,7 @@ if ('serviceWorker' in navigator) {
 }
 
 /* ---------- Version label + tap-to-update ---------- */
-const APP_VERSION = 'v14';
+const APP_VERSION = 'v15';
 document.querySelectorAll('.verBtn').forEach((b) => { b.textContent = APP_VERSION; });
 
 let toastTimer = null;
