@@ -413,16 +413,37 @@ async function buildCompressedPdfBytes(onProgress) {
   return out.save();
 }
 
-async function buildImageFiles(onProgress) {
+async function buildImageFiles(onProgress, baseName) {
   const files = [];
   for (let i = 0; i < pages.length; i++) {
     const { canvas } = await renderPageToCanvas(pages[i], 2400, 2400);
     const blob = await canvasToBlob(canvas, 'image/jpeg', 0.92);
-    files.push(new File([blob], 'page-' + (i + 1) + '.jpg', { type: 'image/jpeg' }));
+    const name = (baseName ? baseName + '-' : 'page-') + (i + 1) + '.jpg';
+    files.push(new File([blob], name, { type: 'image/jpeg' }));
     if (onProgress) onProgress(i + 1, pages.length);
   }
   return files;
 }
+
+/* Export file name: one editable base name for every format. */
+function sanitizeBaseName(raw) {
+  let s = String(raw || '').trim()
+    .replace(/[\\/:*?"<>|]/g, '')
+    .replace(/\.(pdf|zip|jpe?g|png)$/i, '')
+    .replace(/[. ]+$/g, '')
+    .trim();
+  return s || 'document';
+}
+function getExportBase() {
+  const base = sanitizeBaseName($('exportName').value);
+  $('exportName').value = base;
+  try { localStorage.setItem('pdf-pages-name', base); } catch (_) {}
+  return base;
+}
+try { $('exportName').value = localStorage.getItem('pdf-pages-name') || 'document'; } catch (_) {}
+$('exportName').addEventListener('focus', () => {
+  setTimeout(() => { try { $('exportName').select(); } catch (_) {} }, 0);
+});
 
 /* Minimal store-only ZIP writer (JPEG files are already compressed,
    so storing them uncompressed loses nothing and needs no library). */
@@ -440,7 +461,7 @@ function crc32(buf) {
   for (let i = 0; i < buf.length; i++) c = crcTable[(c ^ buf[i]) & 0xFF] ^ (c >>> 8);
   return (c ^ 0xFFFFFFFF) >>> 0;
 }
-async function buildZipFile(imageFiles) {
+async function buildZipFile(imageFiles, zipName) {
   const DOS_DATE = ((2024 - 1980) << 9) | (1 << 5) | 1; // 2024-01-01
   const enc = new TextEncoder();
   const parts = [];
@@ -487,7 +508,7 @@ async function buildZipFile(imageFiles) {
   end.setUint32(12, centralSize, true);
   end.setUint32(16, offset, true);
   const blob = new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: 'application/zip' });
-  return new File([blob], 'pages.zip', { type: 'application/zip' });
+  return new File([blob], zipName || 'pages.zip', { type: 'application/zip' });
 }
 
 function downloadFile(file) {
@@ -548,7 +569,7 @@ $('sharePdf').addEventListener('click', async () => {
   closeShareSheet();
   try {
     const bytes = await buildPdfBytes();
-    await shareFiles([new File([bytes], 'document.pdf', { type: 'application/pdf' })], 'PDFを共有');
+    await shareFiles([new File([bytes], getExportBase() + '.pdf', { type: 'application/pdf' })], 'PDFを共有');
   } catch (_) { toast('保存できませんでした'); }
 });
 $('sharePdfSmall').addEventListener('click', async () => {
@@ -556,13 +577,14 @@ $('sharePdfSmall').addEventListener('click', async () => {
   if (importing) return;
   importing = true; showBusy(pages.length);
   try {
+    const base = getExportBase();
     const small = await buildCompressedPdfBytes(updateBusy);
     const normal = await buildPdfBytes();
     if (small.length >= normal.length) {
       toast('小さくなりませんでした');
-      await shareFiles([new File([normal], 'document.pdf', { type: 'application/pdf' })], 'PDFを共有');
+      await shareFiles([new File([normal], base + '.pdf', { type: 'application/pdf' })], 'PDFを共有');
     } else {
-      await shareFiles([new File([small], 'document-small.pdf', { type: 'application/pdf' })], '圧縮PDFを共有');
+      await shareFiles([new File([small], base + '.pdf', { type: 'application/pdf' })], '圧縮PDFを共有');
     }
   } catch (_) { toast('保存できませんでした'); }
   finally { importing = false; hideBusy(); }
@@ -572,7 +594,7 @@ $('shareImages').addEventListener('click', async () => {
   if (importing) return;
   importing = true; showBusy(pages.length);
   try {
-    const files = await buildImageFiles(updateBusy);
+    const files = await buildImageFiles(updateBusy, getExportBase());
     await shareFiles(files, '画像を共有');
   } catch (_) { toast('保存できませんでした'); }
   finally { importing = false; hideBusy(); }
@@ -582,8 +604,9 @@ $('shareZip').addEventListener('click', async () => {
   if (importing) return;
   importing = true; showBusy(pages.length);
   try {
-    const images = await buildImageFiles(updateBusy);
-    const zip = await buildZipFile(images);
+    const base = getExportBase();
+    const images = await buildImageFiles(updateBusy, base);
+    const zip = await buildZipFile(images, base + '.zip');
     await shareFiles([zip], 'ZIPを共有');
   } catch (_) { toast('保存できませんでした'); }
   finally { importing = false; hideBusy(); }
@@ -923,7 +946,7 @@ if ('serviceWorker' in navigator) {
 }
 
 /* ---------- Version label + tap-to-update ---------- */
-const APP_VERSION = 'v15';
+const APP_VERSION = 'v16';
 document.querySelectorAll('.verBtn').forEach((b) => { b.textContent = APP_VERSION; });
 
 let toastTimer = null;
