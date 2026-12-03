@@ -10,6 +10,7 @@ let pages = [];           // { id, bytes:Uint8Array, rotation:0|90|180|270, thum
 let selectedId = null;
 let multiMode = false;
 let checked = new Set();
+let lastTapId = null, lastTapTime = 0;
 let uid = 1;
 
 /* ---------- IndexedDB autosave (single work-in-progress) ---------- */
@@ -292,13 +293,21 @@ function attachTileGestures(tile) {
     }
     if (!moved && e.type === 'pointerup') {
       const id = Number(tile.dataset.id);
+      const now = Date.now();
+      const isDouble = (lastTapId === id && now - lastTapTime < 350);
+      lastTapId = isDouble ? null : id;
+      lastTapTime = isDouble ? 0 : now;
       if (multiMode) {
         if (checked.has(id)) checked.delete(id); else checked.add(id);
         render();
-        return;
+      } else {
+        selectedId = (selectedId === id) ? null : id;
+        render();
       }
-      selectedId = (selectedId === id) ? null : id;
-      render();
+      if (isDouble) {
+        const idx = pages.findIndex((p) => p.id === id);
+        if (idx >= 0) openPreview(idx);
+      }
     }
   }
   tile.addEventListener('pointerup', end);
@@ -502,13 +511,18 @@ function applyZoom() {
   $('previewStrip').style.setProperty('--pvz', String(previewZoom));
   $('btnZoomReset').textContent = Math.round(previewZoom * 100) + '%';
 }
-function setZoom(z) {
-  previewZoom = Math.min(1.6, Math.max(0.4, Math.round(z * 100) / 100));
+function applyZoomValue(z) {
+  previewZoom = Math.min(1.6, Math.max(0.4, Math.round(z * 1000) / 1000));
+  applyZoom();
+}
+function commitZoom() {
+  previewZoom = Math.round(previewZoom * 100) / 100;
   try { localStorage.setItem('pdf-pages-zoom', String(previewZoom)); } catch (_) {}
   applyZoom();
   const cur = Math.max(0, previewIndex);
   requestAnimationFrame(() => scrollToPreviewPage(cur, false));
 }
+function setZoom(z) { applyZoomValue(z); commitZoom(); }
 $('btnZoomIn').addEventListener('click', (e) => { e.stopPropagation(); setZoom(previewZoom + 0.15); });
 $('btnZoomOut').addEventListener('click', (e) => { e.stopPropagation(); setZoom(previewZoom - 0.15); });
 $('btnZoomReset').addEventListener('click', (e) => { e.stopPropagation(); setZoom(1); });
@@ -620,6 +634,37 @@ $('btnDir').addEventListener('click', (e) => {
   buildPreview();
   requestAnimationFrame(() => scrollToPreviewPage(cur, false));
 });
+/* Pinch zoom: pointer-based (standards) + gesture events (iPad Safari) */
+const pvPointers = new Map();
+let pinchStart = null;
+let gestureZoomBase = null;
+const stripEl = $('previewStrip');
+stripEl.addEventListener('pointerdown', (e) => {
+  pvPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pvPointers.size === 2 && gestureZoomBase === null) {
+    const pts = Array.from(pvPointers.values());
+    pinchStart = { dist: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y), zoom: previewZoom };
+  }
+});
+stripEl.addEventListener('pointermove', (e) => {
+  if (!pvPointers.has(e.pointerId)) return;
+  pvPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinchStart && pvPointers.size === 2 && gestureZoomBase === null) {
+    const pts = Array.from(pvPointers.values());
+    const d = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    if (pinchStart.dist > 0) applyZoomValue(pinchStart.zoom * d / pinchStart.dist);
+  }
+});
+function pvPointerEnd(e) {
+  pvPointers.delete(e.pointerId);
+  if (pinchStart && pvPointers.size < 2) { pinchStart = null; commitZoom(); }
+}
+stripEl.addEventListener('pointerup', pvPointerEnd);
+stripEl.addEventListener('pointercancel', pvPointerEnd);
+stripEl.addEventListener('gesturestart', (e) => { e.preventDefault(); gestureZoomBase = previewZoom; pinchStart = null; });
+stripEl.addEventListener('gesturechange', (e) => { e.preventDefault(); if (gestureZoomBase !== null) applyZoomValue(gestureZoomBase * e.scale); });
+stripEl.addEventListener('gestureend', () => { if (gestureZoomBase !== null) { gestureZoomBase = null; commitZoom(); } });
+
 let pvDownX = null, pvDownY = null, pvDownT = 0;
 $('preview').addEventListener('pointerdown', (e) => { pvDownX = e.clientX; pvDownY = e.clientY; pvDownT = Date.now(); });
 $('preview').addEventListener('pointerup', (e) => {
@@ -688,7 +733,7 @@ if ('serviceWorker' in navigator) {
 }
 
 /* ---------- Version label + tap-to-update ---------- */
-const APP_VERSION = 'v10';
+const APP_VERSION = 'v11';
 document.querySelectorAll('.verBtn').forEach((b) => { b.textContent = APP_VERSION; });
 
 let toastTimer = null;

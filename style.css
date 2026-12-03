@@ -150,8 +150,8 @@ button svg { width: 28px; height: 28px; display: block; margin: 0 auto; pointer-
   overflow: auto; -webkit-overflow-scrolling: touch;
   box-sizing: border-box;
 }
-#previewStrip.dir-v { flex-direction: column; overflow-y: auto; overflow-x: hidden; align-items: center; }
-#previewStrip.dir-h { flex-direction: row; overflow-x: auto; overflow-y: hidden; align-items: center; }
+#previewStrip.dir-v { flex-direction: column; overflow-y: auto; overflow-x: hidden; align-items: center; touch-action: pan-y; }
+#previewStrip.dir-h { flex-direction: row; overflow-x: auto; overflow-y: hidden; align-items: center; touch-action: pan-x; }
 .pvItem { flex: none; display: flex; align-items: center; justify-content: center; }
 .pvItem img { display: block; background: #fff; -webkit-user-drag: none; user-select: none; -webkit-user-select: none; }
 #previewStrip { --pvz: 1; }
