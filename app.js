@@ -166,7 +166,7 @@ function updateToolbar() {
 /* ---------- Selection + long-press drag reorder (Pointer Events) ---------- */
 function attachTileGestures(tile) {
   let pressTimer = null, dragging = false, startX = 0, startY = 0, moved = false;
-  let dragEl = null, lastX = 0, lastY = 0, scrollTimer = null;
+  let lastX = 0, lastY = 0, scrollTimer = null;
 
   function stopAutoScroll() { if (scrollTimer) { clearInterval(scrollTimer); scrollTimer = null; } }
   function startAutoScroll() {
@@ -180,14 +180,19 @@ function attachTileGestures(tile) {
     }, 16);
   }
 
+  // Once a drag has started (long-press, finger still), block the browser
+  // from taking the gesture over as a scroll. Without this, iOS Safari
+  // fires pointercancel and the drag dies.
+  tile.addEventListener('touchmove', (e) => { if (dragging) e.preventDefault(); }, { passive: false });
+
   tile.addEventListener('pointerdown', (e) => {
     startX = lastX = e.clientX; startY = lastY = e.clientY; moved = false; dragging = false;
     pressTimer = setTimeout(() => {
       dragging = true;
-      dragEl = tile;
       tile.classList.add('dragging');
       tile.style.width = tile.offsetWidth + 'px';
       try { tile.setPointerCapture(e.pointerId); } catch (_) {}
+      $('gridWrap').style.overflowY = 'hidden';
       if (navigator.vibrate) navigator.vibrate(10);
       startAutoScroll();
     }, 350);
@@ -195,35 +200,50 @@ function attachTileGestures(tile) {
 
   tile.addEventListener('pointermove', (e) => {
     lastX = e.clientX; lastY = e.clientY;
-    if (Math.abs(e.clientX - startX) + Math.abs(e.clientY - startY) > 10) {
-      moved = true;
-      if (!dragging && pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
+    if (!dragging) {
+      if (Math.abs(e.clientX - startX) + Math.abs(e.clientY - startY) > 10) {
+        moved = true;
+        if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
+      }
+      return;
     }
-    if (!dragging) return;
     e.preventDefault();
-    const dx = e.clientX - startX, dy = e.clientY - startY;
-    tile.style.transform = 'translate(' + dx + 'px,' + dy + 'px) scale(1.04)';
-    // find tile under pointer, move dragged page in the model live
-    const under = document.elementFromPoint(e.clientX, e.clientY);
-    const target = under ? under.closest('.tile') : null;
-    if (target && target !== tile) {
+    // Find the drop target from pointer geometry. elementFromPoint cannot
+    // be used: the dragged tile follows the pointer, so it would always
+    // report itself as the tile under the pointer.
+    const tiles = Array.from(grid.querySelectorAll('.tile'));
+    let target = null, best = Infinity;
+    for (const t of tiles) {
+      if (t === tile) continue;
+      const r = t.getBoundingClientRect();
+      const dx = Math.max(Math.abs(e.clientX - (r.left + r.width / 2)) - r.width / 2, 0);
+      const dy = Math.max(Math.abs(e.clientY - (r.top + r.height / 2)) - r.height / 2, 0);
+      const d = Math.hypot(dx, dy);
+      if (d < best) { best = d; target = t; }
+    }
+    if (target && best <= 28) {
       const from = pages.findIndex(p => p.id === Number(tile.dataset.id));
       const to = Number(target.dataset.index);
       if (from >= 0 && to >= 0 && from !== to) {
+        const before = tile.getBoundingClientRect();
         const [item] = pages.splice(from, 1);
         pages.splice(to, 0, item);
         selectedId = item.id;
-        // renumber without losing the drag element: re-render then re-grab is
-        // complex, so update DOM order + indices in place instead.
-        const tiles = Array.from(grid.querySelectorAll('.tile'));
-        tiles.sort((a, b) => pages.findIndex(p => p.id === Number(a.dataset.id)) - pages.findIndex(p => p.id === Number(b.dataset.id)));
-        tiles.forEach((t, idx) => {
+        const ordered = tiles.sort((a, b) =>
+          pages.findIndex(p => p.id === Number(a.dataset.id)) - pages.findIndex(p => p.id === Number(b.dataset.id)));
+        ordered.forEach((t, idx) => {
           grid.insertBefore(t, grid.querySelector('.tileAdd'));
           t.dataset.index = String(idx);
           const n = t.querySelector('.num'); if (n) n.textContent = String(idx + 1);
         });
+        // The dragged tile's layout slot just moved; shift the drag origin
+        // by the same amount so the tile does not jump away from the finger.
+        const after = tile.getBoundingClientRect();
+        startX += after.left - before.left;
+        startY += after.top - before.top;
       }
     }
+    tile.style.transform = 'translate(' + (e.clientX - startX) + 'px,' + (e.clientY - startY) + 'px) scale(1.04)';
   });
 
   function end(e) {
@@ -234,6 +254,7 @@ function attachTileGestures(tile) {
       tile.classList.remove('dragging');
       tile.style.transform = '';
       tile.style.width = '';
+      $('gridWrap').style.overflowY = '';
       autosave();
       render();
       return;
@@ -247,20 +268,6 @@ function attachTileGestures(tile) {
   tile.addEventListener('pointerup', end);
   tile.addEventListener('pointercancel', end);
   tile.addEventListener('contextmenu', (e) => e.preventDefault());
-}
-
-/* iOS file picker does not return multiple files in a reliable order,
-   so bulk image import is always sorted by file name (natural/numeric
-   order: 1, 2, 10 — not 1, 10, 2), then converted one by one in order. */
-function sortedImageFiles(fileList) {
-  return Array.from(fileList).sort((a, b) =>
-    a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
-    || ((a.lastModified || 0) - (b.lastModified || 0)));
-}
-async function pagesFromImages(fileList) {
-  const out = [];
-  for (const f of sortedImageFiles(fileList)) out.push(await pageFromImage(f));
-  return out;
 }
 
 /* ---------- Insert helper ---------- */
