@@ -423,3 +423,71 @@ if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('service-worker.js').catch(() => {});
   });
 }
+
+/* ---------- Version label + tap-to-update ---------- */
+const APP_VERSION = 'v5';
+document.querySelectorAll('.verBtn').forEach((b) => { b.textContent = APP_VERSION; });
+
+let toastTimer = null;
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.hidden = false;
+  requestAnimationFrame(() => t.classList.add('show'));
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    t.classList.remove('show');
+    setTimeout(() => { t.hidden = true; }, 300);
+  }, 2000);
+}
+
+let checkingUpdate = false;
+async function checkUpdate() {
+  if (checkingUpdate) return;
+  checkingUpdate = true;
+  const btns = document.querySelectorAll('.verBtn');
+  btns.forEach((b) => b.classList.add('checking'));
+  let settled = false;
+  const finish = (msg) => {
+    if (settled) return;
+    settled = true;
+    checkingUpdate = false;
+    btns.forEach((b) => b.classList.remove('checking'));
+    if (msg) toast(msg);
+  };
+  try {
+    if (!('serviceWorker' in navigator)) { finish('確認できませんでした'); return; }
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (!reg) { finish('確認できませんでした'); return; }
+    let found = false;
+    reg.addEventListener('updatefound', () => { found = true; });
+    // When the new worker takes over, reload once to run the new version.
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (settled) return;
+      settled = true;
+      try { sessionStorage.setItem('pdf-pages-updated', '1'); } catch (_) {}
+      location.reload();
+    });
+    await reg.update();
+    // Give a possible install a moment to appear, then judge.
+    setTimeout(() => {
+      if (reg.installing || reg.waiting || found) {
+        // Update is on its way; controllerchange reloads. Fallback if the
+        // takeover somehow never happens.
+        setTimeout(() => finish('最新です'), 6000);
+      } else {
+        finish('最新です');
+      }
+    }, 1500);
+  } catch (_) {
+    finish('確認できませんでした');
+  }
+}
+document.querySelectorAll('.verBtn').forEach((b) => b.addEventListener('click', checkUpdate));
+
+try {
+  if (sessionStorage.getItem('pdf-pages-updated')) {
+    sessionStorage.removeItem('pdf-pages-updated');
+    toast('更新しました');
+  }
+} catch (_) {}

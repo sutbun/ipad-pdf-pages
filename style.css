@@ -113,3 +113,28 @@ button svg { width: 28px; height: 28px; display: block; margin: 0 auto; pointer-
   background: #0a84ff; color: #fff;
 }
 #btnUndo[hidden] { display: none; }
+
+/* Version button (tap = check for update) */
+.verBtn {
+  font-size: 13px; font-weight: 600; color: #aeaeb2;
+  background: rgba(44,44,46,.92); border-radius: 999px;
+  padding: 10px 16px; min-height: 40px; min-width: 56px;
+}
+.verBtn:active { background: #3a3a3c; }
+.verBtn.checking { opacity: .35; }
+#verBtnStart {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 5;
+}
+
+/* Subtle toast: never blocks touches, fades out on its own */
+#toast {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 60;
+  background: rgba(58,58,60,.95); color: #f5f5f7;
+  font-size: 13px; padding: 8px 16px; border-radius: 999px;
+  pointer-events: none; opacity: 0; transition: opacity .25s;
+  max-width: 80vw; text-align: center;
+}
+#toast.show { opacity: 1; }
+#toast[hidden] { display: none; }
