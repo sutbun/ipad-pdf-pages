@@ -946,7 +946,7 @@ if ('serviceWorker' in navigator) {
 }
 
 /* ---------- Version label + tap-to-update ---------- */
-const APP_VERSION = 'v16';
+const APP_VERSION = 'v17';
 document.querySelectorAll('.verBtn').forEach((b) => { b.textContent = APP_VERSION; });
 
 let toastTimer = null;

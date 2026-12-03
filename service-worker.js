@@ -1,12 +1,14 @@
 'use strict';
-const CACHE = 'pdf-pages-v16';
+const CACHE = 'pdf-pages-v17';
 const ASSETS = [
   './',
   'index.html',
   'style.css',
   'app.js',
   'manifest.webmanifest',
-  'icon.svg',
+  'icon-192.png',
+  'icon-512.png',
+  'apple-touch-icon.png',
   'vendor/pdf-lib.min.js',
   'vendor/pdf.min.js',
   'vendor/pdf.worker.min.js'
