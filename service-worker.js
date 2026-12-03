@@ -1,5 +1,5 @@
 'use strict';
-const CACHE = 'pdf-pages-v11';
+const CACHE = 'pdf-pages-v12';
 const ASSETS = [
   './',
   'index.html',

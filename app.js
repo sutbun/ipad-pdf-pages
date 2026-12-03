@@ -386,8 +386,8 @@ $('btnClose').addEventListener('click', () => {
   autosave(); render();
 });
 
-$('btnShare').addEventListener('click', async () => {
-  if (!pages.length) return;
+/* ---------- Share / export ---------- */
+async function buildPdfBytes() {
   const out = await PDFDocument.create();
   for (const p of pages) {
     const src = await PDFDocument.load(p.bytes.slice(0));
@@ -396,17 +396,89 @@ $('btnShare').addEventListener('click', async () => {
     copied.setRotation(degrees((existing + p.rotation) % 360));
     out.addPage(copied);
   }
-  const bytes = await out.save();
-  const file = new File([bytes], 'document.pdf', { type: 'application/pdf' });
-  if (navigator.canShare && navigator.canShare({ files: [file] })) {
-    try { await navigator.share({ files: [file] }); } catch (_) { /* cancelled */ }
-  } else {
-    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
-    const a = document.createElement('a');
-    a.href = url; a.download = 'document.pdf';
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  return out.save();
+}
+
+async function buildCompressedPdfBytes(onProgress) {
+  const out = await PDFDocument.create();
+  for (let i = 0; i < pages.length; i++) {
+    const { canvas, dims } = await renderPageToCanvas(pages[i], 1600, 1600);
+    const blob = await canvasToBlob(canvas, 'image/jpeg', 0.75);
+    const jpg = await out.embedJpg(await blob.arrayBuffer());
+    const pg = out.addPage([dims.w, dims.h]);
+    pg.drawImage(jpg, { x: 0, y: 0, width: dims.w, height: dims.h });
+    if (onProgress) onProgress(i + 1, pages.length);
   }
+  return out.save();
+}
+
+async function buildImageFiles(onProgress) {
+  const files = [];
+  for (let i = 0; i < pages.length; i++) {
+    const { canvas } = await renderPageToCanvas(pages[i], 2400, 2400);
+    const blob = await canvasToBlob(canvas, 'image/jpeg', 0.92);
+    files.push(new File([blob], 'page-' + (i + 1) + '.jpg', { type: 'image/jpeg' }));
+    if (onProgress) onProgress(i + 1, pages.length);
+  }
+  return files;
+}
+
+function downloadFile(file) {
+  const url = URL.createObjectURL(file);
+  const a = document.createElement('a');
+  a.href = url; a.download = file.name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+async function shareFiles(files) {
+  if (navigator.canShare && navigator.canShare({ files })) {
+    try { await navigator.share({ files }); } catch (_) { /* cancelled */ }
+  } else {
+    files.forEach(downloadFile);
+  }
+}
+
+function closeShareSheet() { $('shareSheet').hidden = true; }
+$('btnShare').addEventListener('click', () => {
+  if (!pages.length) return;
+  $('shareSheet').hidden = !$('shareSheet').hidden;
+});
+document.addEventListener('pointerdown', (e) => {
+  if (!$('shareSheet').hidden && !e.target.closest('#shareSheet') && !e.target.closest('#btnShare')) closeShareSheet();
+});
+
+$('sharePdf').addEventListener('click', async () => {
+  closeShareSheet();
+  try {
+    const bytes = await buildPdfBytes();
+    await shareFiles([new File([bytes], 'document.pdf', { type: 'application/pdf' })]);
+  } catch (_) { toast('保存できませんでした'); }
+});
+$('sharePdfSmall').addEventListener('click', async () => {
+  closeShareSheet();
+  if (importing) return;
+  importing = true; showBusy(pages.length);
+  try {
+    const small = await buildCompressedPdfBytes(updateBusy);
+    const normal = await buildPdfBytes();
+    if (small.length >= normal.length) {
+      toast('小さくなりませんでした');
+      await shareFiles([new File([normal], 'document.pdf', { type: 'application/pdf' })]);
+    } else {
+      await shareFiles([new File([small], 'document-small.pdf', { type: 'application/pdf' })]);
+    }
+  } catch (_) { toast('保存できませんでした'); }
+  finally { importing = false; hideBusy(); }
+});
+$('shareImages').addEventListener('click', async () => {
+  closeShareSheet();
+  if (importing) return;
+  importing = true; showBusy(pages.length);
+  try {
+    const files = await buildImageFiles(updateBusy);
+    await shareFiles(files);
+  } catch (_) { toast('保存できませんでした'); }
+  finally { importing = false; hideBusy(); }
 });
 
 /* ---------- Bottom toolbar ---------- */
@@ -527,7 +599,7 @@ $('btnZoomIn').addEventListener('click', (e) => { e.stopPropagation(); setZoom(p
 $('btnZoomOut').addEventListener('click', (e) => { e.stopPropagation(); setZoom(previewZoom - 0.15); });
 $('btnZoomReset').addEventListener('click', (e) => { e.stopPropagation(); setZoom(1); });
 
-async function pageImageURL(p, maxW, maxH) {
+async function renderPageToCanvas(p, maxW, maxH) {
   const task = pdfjsLib.getDocument({ data: p.bytes.slice(0) });
   const pdf = await task.promise;
   const pg = await pdf.getPage(1);
@@ -537,10 +609,20 @@ async function pageImageURL(p, maxW, maxH) {
   const canvas = document.createElement('canvas');
   canvas.width = Math.ceil(viewport.width);
   canvas.height = Math.ceil(viewport.height);
-  await pg.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
-  const url = canvas.toDataURL('image/jpeg', 0.85);
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  await pg.render({ canvasContext: ctx, viewport }).promise;
+  const dims = { w: base.width, h: base.height };
   await pdf.destroy();
-  return url;
+  return { canvas, dims };
+}
+async function pageImageURL(p, maxW, maxH) {
+  const { canvas } = await renderPageToCanvas(p, maxW, maxH);
+  return canvas.toDataURL('image/jpeg', 0.85);
+}
+function canvasToBlob(canvas, type, quality) {
+  return new Promise((resolve) => canvas.toBlob(resolve, type, quality));
 }
 
 let pvObserver = null;
@@ -733,7 +815,7 @@ if ('serviceWorker' in navigator) {
 }
 
 /* ---------- Version label + tap-to-update ---------- */
-const APP_VERSION = 'v11';
+const APP_VERSION = 'v12';
 document.querySelectorAll('.verBtn').forEach((b) => { b.textContent = APP_VERSION; });
 
 let toastTimer = null;

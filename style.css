@@ -91,14 +91,15 @@ button svg { width: 28px; height: 28px; display: block; margin: 0 auto; pointer-
 #toolbar[hidden] { display: none; }
 #toolbar button { background: #3a3a3c; }
 
-#addSheet {
+#addSheet, #shareSheet {
   position: fixed; left: 50%; transform: translateX(-50%);
   bottom: calc(96px + env(safe-area-inset-bottom));
   display: flex; gap: 14px; z-index: 41;
   background: rgba(44,44,46,.98); border-radius: 20px; padding: 12px;
   box-shadow: 0 10px 30px rgba(0,0,0,.5);
 }
-#addSheet[hidden] { display: none; }
+#addSheet[hidden], #shareSheet[hidden] { display: none; }
+#shareSheet { bottom: auto; top: calc(76px + env(safe-area-inset-top)); }
 .addOpt {
   width: 72px; height: 64px; min-width: 48px; min-height: 48px;
   border-radius: 14px; background: #3a3a3c;
