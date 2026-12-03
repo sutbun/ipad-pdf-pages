@@ -1,0 +1,114 @@
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: #1c1c1e;
+  color: #f5f5f7;
+  font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+button svg { width: 28px; height: 28px; display: block; margin: 0 auto; pointer-events: none; }
+
+/* Start */
+#start[hidden] { display: none; }
+#start {
+  height: 100dvh;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+  padding: calc(24px + env(safe-area-inset-top)) calc(24px + env(safe-area-inset-right))
+           calc(24px + env(safe-area-inset-bottom)) calc(24px + env(safe-area-inset-left));
+}
+#start .big {
+  background: #2c2c2e;
+  border-radius: 24px;
+  min-height: 200px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+  font-size: 22px; font-weight: 600;
+}
+#start .big:active { background: #3a3a3c; }
+#start .big svg { width: 72px; height: 72px; }
+@media (max-width: 560px) { #start { grid-template-columns: 1fr; } }
+
+/* Main */
+#main { height: 100dvh; display: flex; flex-direction: column; }
+#main[hidden] { display: none; }
+#topbar {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: calc(8px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 8px calc(12px + env(safe-area-inset-left));
+}
+#topbar button, #toolbar button, #btnUndo {
+  width: 52px; height: 52px; min-width: 48px; min-height: 48px;
+  border-radius: 50%; background: #2c2c2e;
+  display: flex; align-items: center; justify-content: center;
+}
+#topbar button:active, #toolbar button:active { background: #3a3a3c; }
+
+#gridWrap { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+#grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 16px;
+  padding: 12px calc(16px + env(safe-area-inset-right)) 120px calc(16px + env(safe-area-inset-left));
+}
+.tile {
+  position: relative;
+  background: #2c2c2e;
+  border-radius: 14px;
+  padding: 8px;
+  touch-action: pan-y;
+}
+.tile img, .tile canvas { width: 100%; height: auto; display: block; border-radius: 6px; background: #fff; pointer-events: none; }
+.tile .num {
+  display: block; text-align: center; font-size: 14px; color: #aeaeb2;
+  padding-top: 7px; pointer-events: none;
+}
+.tile.selected { outline: 3px solid #0a84ff; outline-offset: 0; }
+.tile.dragging {
+  opacity: .92; z-index: 30; position: relative;
+  box-shadow: 0 14px 34px rgba(0,0,0,.55);
+  touch-action: none;
+}
+.tile.placeholder { opacity: .25; }
+.tileAdd {
+  min-height: 180px; border-radius: 14px; background: transparent;
+  border: 2px dashed #48484a; color: #aeaeb2;
+  display: flex; align-items: center; justify-content: center;
+}
+.tileAdd svg { width: 40px; height: 40px; }
+
+/* Bottom toolbar */
+#toolbar {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(18px + env(safe-area-inset-bottom));
+  display: flex; gap: 14px;
+  background: rgba(44,44,46,.96); border-radius: 999px; padding: 10px 14px;
+  box-shadow: 0 10px 30px rgba(0,0,0,.5); z-index: 40;
+}
+#toolbar[hidden] { display: none; }
+#toolbar button { background: #3a3a3c; }
+
+#addSheet {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(96px + env(safe-area-inset-bottom));
+  display: flex; gap: 14px; z-index: 41;
+  background: rgba(44,44,46,.98); border-radius: 20px; padding: 12px;
+  box-shadow: 0 10px 30px rgba(0,0,0,.5);
+}
+#addSheet[hidden] { display: none; }
+.addOpt {
+  width: 72px; height: 64px; min-width: 48px; min-height: 48px;
+  border-radius: 14px; background: #3a3a3c;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  font-size: 13px; font-weight: 600;
+}
+.addOpt svg { width: 30px; height: 30px; }
+
+#btnUndo {
+  position: fixed; left: calc(18px + env(safe-area-inset-left));
+  bottom: calc(18px + env(safe-area-inset-bottom)); z-index: 42;
+  background: #0a84ff; color: #fff;
+}
+#btnUndo[hidden] { display: none; }

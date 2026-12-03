@@ -1,0 +1,403 @@
+'use strict';
+/* PDFページ — minimal PDF page editor. All processing is local. */
+
+const { PDFDocument, degrees } = PDFLib;
+pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
+
+const A4 = { width: 595.28, height: 841.89 };
+
+let pages = [];           // { id, bytes:Uint8Array, rotation:0|90|180|270, thumb:string|null }
+let selectedId = null;
+let uid = 1;
+
+/* ---------- IndexedDB autosave (single work-in-progress) ---------- */
+function idbOpen() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open('pdf-pages', 1);
+    req.onupgradeneeded = () => req.result.createObjectStore('kv');
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function idbSet(key, value) {
+  const db = await idbOpen();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('kv', 'readwrite');
+    tx.objectStore('kv').put(value, key);
+    tx.oncomplete = () => { db.close(); resolve(); };
+    tx.onerror = () => { db.close(); reject(tx.error); };
+  });
+}
+async function idbGet(key) {
+  const db = await idbOpen();
+  return new Promise((resolve, reject) => {
+    const req = db.transaction('kv', 'readonly').objectStore('kv').get(key);
+    req.onsuccess = () => { db.close(); resolve(req.result); };
+    req.onerror = () => { db.close(); reject(req.error); };
+  });
+}
+let saveTimer = null;
+function autosave() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    const data = pages.map(p => ({ bytes: p.bytes, rotation: p.rotation }));
+    idbSet('wip', data).catch(() => {});
+  }, 300);
+}
+
+/* ---------- Page constructors ---------- */
+async function splitPdf(arrayBuffer) {
+  const src = await PDFDocument.load(arrayBuffer.slice(0));
+  const out = [];
+  for (let i = 0; i < src.getPageCount(); i++) {
+    const doc = await PDFDocument.create();
+    const [copied] = await doc.copyPages(src, [i]);
+    doc.addPage(copied);
+    out.push({ id: uid++, bytes: await doc.save(), rotation: 0, thumb: null });
+  }
+  return out;
+}
+
+function loadImage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => { resolve({ img, url }); };
+    img.onerror = (e) => { URL.revokeObjectURL(url); reject(e); };
+    img.src = url;
+  });
+}
+
+async function pageFromImage(file) {
+  const { img, url } = await loadImage(file);
+  const w = img.naturalWidth, h = img.naturalHeight;
+  URL.revokeObjectURL(url);
+  const scale = Math.min(1, 1000 / Math.max(w, h));
+  const pw = Math.max(1, Math.round(w * scale)), ph = Math.max(1, Math.round(h * scale));
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const doc = await PDFDocument.create();
+  const embedded = file.type === 'image/png' ? await doc.embedPng(bytes) : await doc.embedJpg(bytes);
+  const page = doc.addPage([pw, ph]);
+  page.drawImage(embedded, { x: 0, y: 0, width: pw, height: ph });
+  return { id: uid++, bytes: await doc.save(), rotation: 0, thumb: null };
+}
+
+async function blankPage(afterIndex) {
+  let size = A4;
+  if (afterIndex >= 0 && pages[afterIndex]) {
+    const prev = await PDFDocument.load(pages[afterIndex].bytes.slice(0));
+    const s = prev.getPage(0).getSize();
+    size = { width: s.width, height: s.height };
+  }
+  const doc = await PDFDocument.create();
+  doc.addPage([size.width, size.height]);
+  return { id: uid++, bytes: await doc.save(), rotation: 0, thumb: null };
+}
+
+/* ---------- Thumbnails (pdf.js, low scale, cached) ---------- */
+async function makeThumb(page) {
+  if (page.thumb) return page.thumb;
+  const task = pdfjsLib.getDocument({ data: page.bytes.slice(0) });
+  const pdf = await task.promise;
+  const pg = await pdf.getPage(1);
+  const base = pg.getViewport({ scale: 1, rotation: page.rotation });
+  const scale = 320 / base.width;
+  const viewport = pg.getViewport({ scale, rotation: page.rotation });
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(viewport.width);
+  canvas.height = Math.ceil(viewport.height);
+  await pg.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+  page.thumb = canvas.toDataURL('image/jpeg', 0.72);
+  await pdf.destroy();
+  return page.thumb;
+}
+
+/* ---------- Rendering ---------- */
+const $ = (id) => document.getElementById(id);
+const grid = $('grid');
+
+function selectedIndex() { return pages.findIndex(p => p.id === selectedId); }
+
+function showMain() {
+  $('start').hidden = pages.length > 0;
+  $('main').hidden = pages.length === 0;
+}
+
+function render() {
+  showMain();
+  grid.innerHTML = '';
+  pages.forEach((p, i) => {
+    const tile = document.createElement('div');
+    tile.className = 'tile' + (p.id === selectedId ? ' selected' : '');
+    tile.dataset.id = String(p.id);
+    tile.dataset.index = String(i);
+    const img = document.createElement('img');
+    img.alt = '';
+    if (p.thumb) img.src = p.thumb;
+    const num = document.createElement('span');
+    num.className = 'num';
+    num.textContent = String(i + 1);
+    tile.appendChild(img);
+    tile.appendChild(num);
+    attachTileGestures(tile);
+    grid.appendChild(tile);
+    if (!p.thumb) {
+      makeThumb(p).then(() => {
+        if (pages.includes(p)) img.src = p.thumb;
+      }).catch(() => {});
+    }
+  });
+  // trailing "+" tile = add at end
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'tileAdd';
+  add.setAttribute('aria-label', '追加');
+  add.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round" fill="none"/></svg>';
+  add.addEventListener('click', () => { selectedId = null; updateToolbar(); openAddSheet(); });
+  grid.appendChild(add);
+  updateToolbar();
+}
+
+function updateToolbar() {
+  $('toolbar').hidden = selectedIndex() < 0;
+  if (selectedIndex() < 0) $('addSheet').hidden = true;
+}
+
+/* ---------- Selection + long-press drag reorder (Pointer Events) ---------- */
+function attachTileGestures(tile) {
+  let pressTimer = null, dragging = false, startX = 0, startY = 0, moved = false;
+  let dragEl = null, lastX = 0, lastY = 0, scrollTimer = null;
+
+  function stopAutoScroll() { if (scrollTimer) { clearInterval(scrollTimer); scrollTimer = null; } }
+  function startAutoScroll() {
+    stopAutoScroll();
+    scrollTimer = setInterval(() => {
+      const wrap = $('gridWrap');
+      const r = wrap.getBoundingClientRect();
+      const M = 64, S = 18;
+      if (lastY < r.top + M) wrap.scrollTop -= S;
+      else if (lastY > r.bottom - M) wrap.scrollTop += S;
+    }, 16);
+  }
+
+  tile.addEventListener('pointerdown', (e) => {
+    startX = lastX = e.clientX; startY = lastY = e.clientY; moved = false; dragging = false;
+    pressTimer = setTimeout(() => {
+      dragging = true;
+      dragEl = tile;
+      tile.classList.add('dragging');
+      tile.style.width = tile.offsetWidth + 'px';
+      try { tile.setPointerCapture(e.pointerId); } catch (_) {}
+      if (navigator.vibrate) navigator.vibrate(10);
+      startAutoScroll();
+    }, 350);
+  });
+
+  tile.addEventListener('pointermove', (e) => {
+    lastX = e.clientX; lastY = e.clientY;
+    if (Math.abs(e.clientX - startX) + Math.abs(e.clientY - startY) > 10) {
+      moved = true;
+      if (!dragging && pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
+    }
+    if (!dragging) return;
+    e.preventDefault();
+    const dx = e.clientX - startX, dy = e.clientY - startY;
+    tile.style.transform = 'translate(' + dx + 'px,' + dy + 'px) scale(1.04)';
+    // find tile under pointer, move dragged page in the model live
+    const under = document.elementFromPoint(e.clientX, e.clientY);
+    const target = under ? under.closest('.tile') : null;
+    if (target && target !== tile) {
+      const from = pages.findIndex(p => p.id === Number(tile.dataset.id));
+      const to = Number(target.dataset.index);
+      if (from >= 0 && to >= 0 && from !== to) {
+        const [item] = pages.splice(from, 1);
+        pages.splice(to, 0, item);
+        selectedId = item.id;
+        // renumber without losing the drag element: re-render then re-grab is
+        // complex, so update DOM order + indices in place instead.
+        const tiles = Array.from(grid.querySelectorAll('.tile'));
+        tiles.sort((a, b) => pages.findIndex(p => p.id === Number(a.dataset.id)) - pages.findIndex(p => p.id === Number(b.dataset.id)));
+        tiles.forEach((t, idx) => {
+          grid.insertBefore(t, grid.querySelector('.tileAdd'));
+          t.dataset.index = String(idx);
+          const n = t.querySelector('.num'); if (n) n.textContent = String(idx + 1);
+        });
+      }
+    }
+  });
+
+  function end(e) {
+    if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
+    stopAutoScroll();
+    if (dragging) {
+      dragging = false;
+      tile.classList.remove('dragging');
+      tile.style.transform = '';
+      tile.style.width = '';
+      autosave();
+      render();
+      return;
+    }
+    if (!moved && e.type === 'pointerup') {
+      const id = Number(tile.dataset.id);
+      selectedId = (selectedId === id) ? null : id;
+      render();
+    }
+  }
+  tile.addEventListener('pointerup', end);
+  tile.addEventListener('pointercancel', end);
+  tile.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+
+/* ---------- Insert helper ---------- */
+function insertAt(newPages) {
+  const idx = selectedIndex();
+  const at = idx >= 0 ? idx + 1 : pages.length;
+  pages.splice(at, 0, ...newPages);
+  if (newPages.length) selectedId = newPages[0].id;
+  autosave();
+  render();
+  return at;
+}
+
+/* ---------- Start screen ---------- */
+$('btnOpenPdf').addEventListener('click', () => $('filePdf').click());
+$('btnImages').addEventListener('click', () => $('fileImages').click());
+
+$('filePdf').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  pages = await splitPdf(await f.arrayBuffer());
+  selectedId = null;
+  autosave(); render();
+});
+$('fileImages').addEventListener('change', async (e) => {
+  const files = Array.from(e.target.files); e.target.value = '';
+  if (!files.length) return;
+  pages = [];
+  for (const f of files) pages.push(await pageFromImage(f));
+  selectedId = null;
+  autosave(); render();
+});
+
+/* ---------- Top bar ---------- */
+$('btnClose').addEventListener('click', () => {
+  pages = []; selectedId = null;
+  autosave(); render();
+});
+
+$('btnShare').addEventListener('click', async () => {
+  if (!pages.length) return;
+  const out = await PDFDocument.create();
+  for (const p of pages) {
+    const src = await PDFDocument.load(p.bytes.slice(0));
+    const [copied] = await out.copyPages(src, [0]);
+    const existing = copied.getRotation().angle;
+    copied.setRotation(degrees((existing + p.rotation) % 360));
+    out.addPage(copied);
+  }
+  const bytes = await out.save();
+  const file = new File([bytes], 'document.pdf', { type: 'application/pdf' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); } catch (_) { /* cancelled */ }
+  } else {
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = 'document.pdf';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  }
+});
+
+/* ---------- Bottom toolbar ---------- */
+let undoInfo = null, undoTimer = null;
+function showUndo(page, index) {
+  undoInfo = { page, index };
+  $('btnUndo').hidden = false;
+  clearTimeout(undoTimer);
+  undoTimer = setTimeout(() => { $('btnUndo').hidden = true; undoInfo = null; }, 5000);
+}
+$('btnUndo').addEventListener('click', () => {
+  if (!undoInfo) return;
+  pages.splice(Math.min(undoInfo.index, pages.length), 0, undoInfo.page);
+  selectedId = undoInfo.page.id;
+  undoInfo = null;
+  $('btnUndo').hidden = true;
+  autosave(); render();
+});
+
+$('btnDelete').addEventListener('click', () => {
+  const idx = selectedIndex();
+  if (idx < 0) return;
+  const [removed] = pages.splice(idx, 1);
+  selectedId = null;
+  autosave(); render();
+  showUndo(removed, idx);
+});
+
+$('btnDuplicate').addEventListener('click', () => {
+  const idx = selectedIndex();
+  if (idx < 0) return;
+  const src = pages[idx];
+  const copy = { id: uid++, bytes: src.bytes, rotation: src.rotation, thumb: src.thumb };
+  pages.splice(idx + 1, 0, copy);
+  selectedId = copy.id;
+  autosave(); render();
+});
+
+$('btnRotate').addEventListener('click', () => {
+  const idx = selectedIndex();
+  if (idx < 0) return;
+  const p = pages[idx];
+  p.rotation = (p.rotation + 90) % 360;
+  p.thumb = null;
+  autosave(); render();
+});
+
+/* ---------- Add sheet ---------- */
+function openAddSheet() { $('addSheet').hidden = false; }
+function closeAddSheet() { $('addSheet').hidden = true; }
+$('btnAdd').addEventListener('click', () => {
+  $('addSheet').hidden = !$('addSheet').hidden;
+});
+document.addEventListener('pointerdown', (e) => {
+  if (!$('addSheet').hidden && !e.target.closest('#addSheet') && !e.target.closest('#btnAdd') && !e.target.closest('.tileAdd')) closeAddSheet();
+});
+
+$('addBlank').addEventListener('click', async () => {
+  closeAddSheet();
+  const idx = selectedIndex();
+  const page = await blankPage(idx);
+  insertAt([page]);
+});
+$('addImage').addEventListener('click', () => { closeAddSheet(); $('fileImageAdd').click(); });
+$('addPdf').addEventListener('click', () => { closeAddSheet(); $('filePdfAdd').click(); });
+
+$('fileImageAdd').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  insertAt([await pageFromImage(f)]);
+});
+$('filePdfAdd').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  insertAt(await splitPdf(await f.arrayBuffer()));
+});
+
+/* ---------- Restore work-in-progress ---------- */
+(async () => {
+  try {
+    const data = await idbGet('wip');
+    if (Array.isArray(data) && data.length) {
+      pages = data.map(d => ({ id: uid++, bytes: d.bytes, rotation: d.rotation || 0, thumb: null }));
+      selectedId = null;
+    }
+  } catch (_) {}
+  render();
+})();
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('service-worker.js').catch(() => {});
+  });
+}
