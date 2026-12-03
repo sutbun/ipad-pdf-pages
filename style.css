@@ -142,14 +142,28 @@ button svg { width: 28px; height: 28px; display: block; margin: 0 auto; pointer-
   border: solid #fff; border-width: 0 2.5px 2.5px 0; transform: rotate(42deg);
 }
 
-/* Full-screen preview */
-#preview {
-  position: fixed; inset: 0; z-index: 50; background: #000;
-  display: flex; align-items: center; justify-content: center;
-  touch-action: none;
-}
+/* Full-screen preview: continuous scroll */
+#preview { position: fixed; inset: 0; z-index: 50; background: #000; }
 #preview[hidden] { display: none; }
-#previewImg { max-width: 100%; max-height: 100%; object-fit: contain; -webkit-user-drag: none; user-select: none; -webkit-user-select: none; }
+#previewStrip {
+  height: 100%; display: flex; gap: 14px; padding: 14px;
+  overflow: auto; -webkit-overflow-scrolling: touch;
+  box-sizing: border-box;
+}
+#previewStrip.dir-v { flex-direction: column; overflow-y: auto; overflow-x: hidden; align-items: center; }
+#previewStrip.dir-h { flex-direction: row; overflow-x: auto; overflow-y: hidden; align-items: center; }
+.pvItem { flex: none; display: flex; align-items: center; justify-content: center; }
+.pvItem img { display: block; background: #fff; -webkit-user-drag: none; user-select: none; -webkit-user-select: none; }
+#previewStrip.dir-v .pvItem img { width: min(94vw, 880px); height: auto; }
+#previewStrip.dir-h .pvItem img { height: 93dvh; width: auto; }
+#btnDir {
+  position: absolute; top: calc(12px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right));
+  width: 48px; height: 48px; border-radius: 50%; z-index: 2;
+  background: rgba(44,44,46,.92); color: #f5f5f7;
+  display: flex; align-items: center; justify-content: center;
+}
+#btnDir svg { width: 24px; height: 24px; transition: transform .2s; }
+#preview.hMode #btnDir svg { transform: rotate(90deg); }
 #previewNum {
   position: absolute; left: 50%; transform: translateX(-50%);
   bottom: calc(14px + env(safe-area-inset-bottom));

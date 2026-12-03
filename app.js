@@ -470,53 +470,126 @@ $('btnMulti').addEventListener('click', () => {
   render();
 });
 
-/* ---------- Preview ---------- */
+/* ---------- Preview (continuous scroll, vertical or horizontal) ---------- */
 let previewIndex = -1;
-async function renderPreview() {
-  const p = pages[previewIndex];
-  if (!p) return;
-  // Show the thumbnail immediately so the preview is never blank while
-  // the high-resolution render runs.
-  if (p.thumb) $('previewImg').src = p.thumb;
-  $('previewNum').textContent = (previewIndex + 1) + ' / ' + pages.length;
+let previewDir = 'v';
+try { previewDir = localStorage.getItem('pdf-pages-dir') === 'h' ? 'h' : 'v'; } catch (_) {}
+
+async function pageImageURL(p, maxW, maxH) {
   const task = pdfjsLib.getDocument({ data: p.bytes.slice(0) });
   const pdf = await task.promise;
   const pg = await pdf.getPage(1);
   const base = pg.getViewport({ scale: 1, rotation: p.rotation });
-  const scale = Math.min(1400 / base.width, 1800 / base.height);
+  const scale = Math.min(maxW / base.width, maxH / base.height);
   const viewport = pg.getViewport({ scale, rotation: p.rotation });
   const canvas = document.createElement('canvas');
   canvas.width = Math.ceil(viewport.width);
   canvas.height = Math.ceil(viewport.height);
   await pg.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
-  if (pages[previewIndex] === p) {
-    $('previewImg').src = canvas.toDataURL('image/jpeg', 0.85);
-    $('previewNum').textContent = (previewIndex + 1) + ' / ' + pages.length;
-  }
+  const url = canvas.toDataURL('image/jpeg', 0.85);
   await pdf.destroy();
+  return url;
 }
-function openPreview(i) {
+
+let pvObserver = null;
+function buildPreview() {
+  const strip = $('previewStrip');
+  strip.className = previewDir === 'h' ? 'dir-h' : 'dir-v';
+  $('preview').classList.toggle('hMode', previewDir === 'h');
+  strip.innerHTML = '';
+  if (pvObserver) pvObserver.disconnect();
+  pvObserver = new IntersectionObserver((entries) => {
+    for (const en of entries) {
+      if (!en.isIntersecting) continue;
+      const item = en.target;
+      if (item.dataset.done) continue;
+      item.dataset.done = '1';
+      const pg = pages[Number(item.dataset.index)];
+      const img = item.querySelector('img');
+      if (pg && img) pageImageURL(pg, 1400, 1800).then((url) => { img.src = url; }).catch((e) => console.error(e));
+    }
+  }, { root: strip, rootMargin: '60% 60% 60% 60%' });
+  pages.forEach((pg, i) => {
+    const item = document.createElement('div');
+    item.className = 'pvItem';
+    item.dataset.index = String(i);
+    const img = document.createElement('img');
+    img.alt = '';
+    img.draggable = false;
+    if (pg.thumb) img.src = pg.thumb;
+    item.appendChild(img);
+    strip.appendChild(item);
+    pvObserver.observe(item);
+    if (!pg.thumb) makeThumb(pg).then(() => { if (!item.dataset.done && pg.thumb) img.src = pg.thumb; }).catch(() => {});
+  });
+}
+
+function scrollToPreviewPage(i, smooth) {
+  const strip = $('previewStrip');
+  const item = strip.children[i];
+  if (!item) return;
+  if (previewDir === 'h') {
+    strip.scrollTo({ left: item.offsetLeft - strip.offsetLeft - (strip.clientWidth - item.offsetWidth) / 2, behavior: smooth ? 'smooth' : 'auto' });
+  } else {
+    strip.scrollTo({ top: item.offsetTop - strip.offsetTop - (strip.clientHeight - item.offsetHeight) / 2, behavior: smooth ? 'smooth' : 'auto' });
+  }
   previewIndex = i;
-  $('preview').hidden = false;
-  renderPreview().catch((e) => console.error(e));
+  $('previewNum').textContent = (i + 1) + ' / ' + pages.length;
 }
-function closePreview() { $('preview').hidden = true; previewIndex = -1; }
+
+function updatePreviewNum() {
+  const strip = $('previewStrip');
+  if (!strip.children.length) return;
+  const cx = strip.scrollLeft + strip.clientWidth / 2;
+  const cy = strip.scrollTop + strip.clientHeight / 2;
+  let best = -1, bestD = Infinity;
+  Array.from(strip.children).forEach((item, i) => {
+    const ix = item.offsetLeft - strip.offsetLeft + item.offsetWidth / 2;
+    const iy = item.offsetTop - strip.offsetTop + item.offsetHeight / 2;
+    const d = previewDir === 'h' ? Math.abs(ix - cx) : Math.abs(iy - cy);
+    if (d < bestD) { bestD = d; best = i; }
+  });
+  if (best >= 0 && best !== previewIndex) {
+    previewIndex = best;
+    $('previewNum').textContent = (best + 1) + ' / ' + pages.length;
+  }
+}
+let pvScrollRaf = false;
+$('previewStrip').addEventListener('scroll', () => {
+  if (pvScrollRaf) return;
+  pvScrollRaf = true;
+  requestAnimationFrame(() => { pvScrollRaf = false; updatePreviewNum(); });
+}, { passive: true });
+
+function openPreview(i) {
+  buildPreview();
+  $('preview').hidden = false;
+  previewIndex = i;
+  $('previewNum').textContent = (i + 1) + ' / ' + pages.length;
+  requestAnimationFrame(() => scrollToPreviewPage(i, false));
+}
+function closePreview() { $('preview').hidden = true; }
 $('btnPreview').addEventListener('click', () => {
   const i = selectedIndex();
   if (i >= 0) openPreview(i);
 });
-let pvX = null, pvY = null;
-$('preview').addEventListener('pointerdown', (e) => { e.preventDefault(); pvX = e.clientX; pvY = e.clientY; });
+$('btnDir').addEventListener('click', (e) => {
+  e.stopPropagation();
+  previewDir = previewDir === 'h' ? 'v' : 'h';
+  try { localStorage.setItem('pdf-pages-dir', previewDir); } catch (_) {}
+  const cur = Math.max(0, previewIndex);
+  buildPreview();
+  requestAnimationFrame(() => scrollToPreviewPage(cur, false));
+});
+let pvDownX = null, pvDownY = null, pvDownT = 0;
+$('preview').addEventListener('pointerdown', (e) => { pvDownX = e.clientX; pvDownY = e.clientY; pvDownT = Date.now(); });
 $('preview').addEventListener('pointerup', (e) => {
-  if (pvX === null) return;
-  const dx = e.clientX - pvX, dy = e.clientY - pvY;
-  pvX = pvY = null;
-  if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy)) {
-    const next = previewIndex + (dx < 0 ? 1 : -1);
-    if (next >= 0 && next < pages.length) { previewIndex = next; renderPreview().catch((e) => console.error(e)); }
-    return;
-  }
-  if (Math.abs(dx) <= 10 && Math.abs(dy) <= 10) closePreview();
+  if (pvDownX === null) return;
+  const dx = Math.abs(e.clientX - pvDownX), dy = Math.abs(e.clientY - pvDownY);
+  const dt = Date.now() - pvDownT;
+  pvDownX = pvDownY = null;
+  if (e.target.closest('#btnDir')) return;
+  if (dx <= 10 && dy <= 10 && dt < 400) closePreview();
 });
 
 /* ---------- Add sheet ---------- */
@@ -576,7 +649,7 @@ if ('serviceWorker' in navigator) {
 }
 
 /* ---------- Version label + tap-to-update ---------- */
-const APP_VERSION = 'v7';
+const APP_VERSION = 'v8';
 document.querySelectorAll('.verBtn').forEach((b) => { b.textContent = APP_VERSION; });
 
 let toastTimer = null;
