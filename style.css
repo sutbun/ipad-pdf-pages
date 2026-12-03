@@ -154,8 +154,21 @@ button svg { width: 28px; height: 28px; display: block; margin: 0 auto; pointer-
 #previewStrip.dir-h { flex-direction: row; overflow-x: auto; overflow-y: hidden; align-items: center; }
 .pvItem { flex: none; display: flex; align-items: center; justify-content: center; }
 .pvItem img { display: block; background: #fff; -webkit-user-drag: none; user-select: none; -webkit-user-select: none; }
-#previewStrip.dir-v .pvItem img { width: min(94vw, 880px); height: auto; }
-#previewStrip.dir-h .pvItem img { height: 93dvh; width: auto; }
+#previewStrip { --pvz: 1; }
+#previewStrip.dir-v .pvItem img { width: calc(min(94vw, 880px) * var(--pvz)); max-width: 97vw; height: auto; }
+#previewStrip.dir-h .pvItem img { height: calc(93dvh * var(--pvz)); max-height: 97dvh; width: auto; }
+#zoomBar {
+  position: absolute; right: calc(14px + env(safe-area-inset-right)); bottom: calc(14px + env(safe-area-inset-bottom));
+  display: flex; align-items: center; gap: 2px; z-index: 2;
+  background: rgba(44,44,46,.92); border-radius: 999px; padding: 4px;
+}
+#zoomBar button {
+  height: 40px; min-width: 40px; border-radius: 999px; color: #f5f5f7;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 14px; padding: 0 8px;
+}
+#zoomBar button:active { background: #48484a; }
+#zoomBar svg { width: 20px; height: 20px; }
 #btnDir {
   position: absolute; top: calc(12px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right));
   width: 48px; height: 48px; border-radius: 50%; z-index: 2;

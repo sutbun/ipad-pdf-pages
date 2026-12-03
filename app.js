@@ -473,7 +473,27 @@ $('btnMulti').addEventListener('click', () => {
 /* ---------- Preview (continuous scroll, vertical or horizontal) ---------- */
 let previewIndex = -1;
 let previewDir = 'v';
-try { previewDir = localStorage.getItem('pdf-pages-dir') === 'h' ? 'h' : 'v'; } catch (_) {}
+let previewZoom = 1;
+try {
+  previewDir = localStorage.getItem('pdf-pages-dir') === 'h' ? 'h' : 'v';
+  const z = parseFloat(localStorage.getItem('pdf-pages-zoom'));
+  if (z >= 0.4 && z <= 1.6) previewZoom = z;
+} catch (_) {}
+
+function applyZoom() {
+  $('previewStrip').style.setProperty('--pvz', String(previewZoom));
+  $('btnZoomReset').textContent = Math.round(previewZoom * 100) + '%';
+}
+function setZoom(z) {
+  previewZoom = Math.min(1.6, Math.max(0.4, Math.round(z * 100) / 100));
+  try { localStorage.setItem('pdf-pages-zoom', String(previewZoom)); } catch (_) {}
+  applyZoom();
+  const cur = Math.max(0, previewIndex);
+  requestAnimationFrame(() => scrollToPreviewPage(cur, false));
+}
+$('btnZoomIn').addEventListener('click', (e) => { e.stopPropagation(); setZoom(previewZoom + 0.15); });
+$('btnZoomOut').addEventListener('click', (e) => { e.stopPropagation(); setZoom(previewZoom - 0.15); });
+$('btnZoomReset').addEventListener('click', (e) => { e.stopPropagation(); setZoom(1); });
 
 async function pageImageURL(p, maxW, maxH) {
   const task = pdfjsLib.getDocument({ data: p.bytes.slice(0) });
@@ -494,6 +514,7 @@ async function pageImageURL(p, maxW, maxH) {
 let pvObserver = null;
 function buildPreview() {
   const strip = $('previewStrip');
+  applyZoom();
   strip.className = previewDir === 'h' ? 'dir-h' : 'dir-v';
   $('preview').classList.toggle('hMode', previewDir === 'h');
   strip.innerHTML = '';
@@ -506,7 +527,7 @@ function buildPreview() {
       item.dataset.done = '1';
       const pg = pages[Number(item.dataset.index)];
       const img = item.querySelector('img');
-      if (pg && img) pageImageURL(pg, 1400, 1800).then((url) => { img.src = url; }).catch((e) => console.error(e));
+      if (pg && img) pageImageURL(pg, 2000, 2600).then((url) => { img.src = url; }).catch((e) => console.error(e));
     }
   }, { root: strip, rootMargin: '60% 60% 60% 60%' });
   pages.forEach((pg, i) => {
@@ -588,7 +609,7 @@ $('preview').addEventListener('pointerup', (e) => {
   const dx = Math.abs(e.clientX - pvDownX), dy = Math.abs(e.clientY - pvDownY);
   const dt = Date.now() - pvDownT;
   pvDownX = pvDownY = null;
-  if (e.target.closest('#btnDir')) return;
+  if (e.target.closest('#btnDir, #zoomBar')) return;
   if (dx <= 10 && dy <= 10 && dt < 400) closePreview();
 });
 
@@ -649,7 +670,7 @@ if ('serviceWorker' in navigator) {
 }
 
 /* ---------- Version label + tap-to-update ---------- */
-const APP_VERSION = 'v8';
+const APP_VERSION = 'v9';
 document.querySelectorAll('.verBtn').forEach((b) => { b.textContent = APP_VERSION; });
 
 let toastTimer = null;
