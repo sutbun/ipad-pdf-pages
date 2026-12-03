@@ -249,6 +249,20 @@ function attachTileGestures(tile) {
   tile.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 
+/* iOS file picker does not return multiple files in a reliable order,
+   so bulk image import is always sorted by file name (natural/numeric
+   order: 1, 2, 10 — not 1, 10, 2), then converted one by one in order. */
+function sortedImageFiles(fileList) {
+  return Array.from(fileList).sort((a, b) =>
+    a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
+    || ((a.lastModified || 0) - (b.lastModified || 0)));
+}
+async function pagesFromImages(fileList) {
+  const out = [];
+  for (const f of sortedImageFiles(fileList)) out.push(await pageFromImage(f));
+  return out;
+}
+
 /* ---------- Insert helper ---------- */
 function insertAt(newPages) {
   const idx = selectedIndex();
@@ -272,10 +286,9 @@ $('filePdf').addEventListener('change', async (e) => {
   autosave(); render();
 });
 $('fileImages').addEventListener('change', async (e) => {
-  const files = Array.from(e.target.files); e.target.value = '';
-  if (!files.length) return;
-  pages = [];
-  for (const f of files) pages.push(await pageFromImage(f));
+  const files = e.target.files; e.target.value = '';
+  if (!files || !files.length) return;
+  pages = await pagesFromImages(files);
   selectedId = null;
   autosave(); render();
 });
@@ -374,9 +387,9 @@ $('addImage').addEventListener('click', () => { closeAddSheet(); $('fileImageAdd
 $('addPdf').addEventListener('click', () => { closeAddSheet(); $('filePdfAdd').click(); });
 
 $('fileImageAdd').addEventListener('change', async (e) => {
-  const f = e.target.files[0]; e.target.value = '';
-  if (!f) return;
-  insertAt([await pageFromImage(f)]);
+  const files = e.target.files; e.target.value = '';
+  if (!files || !files.length) return;
+  insertAt(await pagesFromImages(files));
 });
 $('filePdfAdd').addEventListener('change', async (e) => {
   const f = e.target.files[0]; e.target.value = '';

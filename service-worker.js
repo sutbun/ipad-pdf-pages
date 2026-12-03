@@ -1,5 +1,5 @@
 'use strict';
-const CACHE = 'pdf-pages-v1';
+const CACHE = 'pdf-pages-v2';
 const ASSETS = [
   './',
   'index.html',
@@ -14,7 +14,9 @@ const ASSETS = [
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
-    caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting())
+    caches.open(CACHE)
+      .then((c) => Promise.all(ASSETS.map((u) => fetch(new Request(u, { cache: 'reload' })).then((r) => c.put(u, r)))))
+      .then(() => self.skipWaiting())
   );
 });
 
