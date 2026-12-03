@@ -99,7 +99,10 @@ button svg { width: 28px; height: 28px; display: block; margin: 0 auto; pointer-
   box-shadow: 0 10px 30px rgba(0,0,0,.5);
 }
 #addSheet[hidden], #shareSheet[hidden] { display: none; }
-#shareSheet { bottom: auto; top: calc(76px + env(safe-area-inset-top)); }
+#shareSheet {
+  bottom: auto; top: calc(72px + env(safe-area-inset-top));
+  left: auto; right: calc(12px + env(safe-area-inset-right)); transform: none;
+}
 .addOpt {
   width: 72px; height: 64px; min-width: 48px; min-height: 48px;
   border-radius: 14px; background: #3a3a3c;
@@ -187,24 +190,25 @@ button svg { width: 28px; height: 28px; display: block; margin: 0 auto; pointer-
 
 /* Tap-to-share fallback bar */
 #shareReady {
-  position: fixed; left: 50%; transform: translateX(-50%);
-  bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 46;
-  display: flex; align-items: center; gap: 10px;
+  position: fixed; top: calc(72px + env(safe-area-inset-top));
+  right: calc(12px + env(safe-area-inset-right)); z-index: 46;
+  display: flex; align-items: center; gap: 8px;
 }
 #shareReady[hidden] { display: none; }
 #btnShareReady {
-  display: flex; align-items: center; gap: 8px;
-  background: #0a84ff; color: #fff; font-size: 16px; font-weight: 600;
-  border-radius: 999px; padding: 14px 22px;
-  box-shadow: 0 10px 30px rgba(0,0,0,.5);
+  width: 52px; height: 52px; min-width: 48px; min-height: 48px;
+  border-radius: 50%; background: #2c2c2e; color: #f5f5f7;
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 6px 18px rgba(0,0,0,.45);
 }
-#btnShareReady svg { width: 22px; height: 22px; }
+#btnShareReady:active { background: #3a3a3c; }
+#btnShareReady svg { width: 24px; height: 24px; }
 #btnShareReadyClose {
-  width: 44px; height: 44px; border-radius: 50%;
+  width: 36px; height: 36px; border-radius: 50%;
   background: rgba(44,44,46,.95); color: #f5f5f7;
   display: flex; align-items: center; justify-content: center;
 }
-#btnShareReadyClose svg { width: 18px; height: 18px; }
+#btnShareReadyClose svg { width: 16px; height: 16px; }
 
 /* Import progress */
 #busy {
