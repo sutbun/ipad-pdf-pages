@@ -127,6 +127,51 @@ button svg { width: 28px; height: 28px; display: block; margin: 0 auto; pointer-
   bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 5;
 }
 
+/* Multi-select */
+#toolbar button.active { background: #0a84ff; }
+#toolbar button.dim { opacity: .35; }
+.tile .check {
+  position: absolute; top: 6px; right: 6px; width: 26px; height: 26px;
+  border-radius: 50%; border: 2px solid #aeaeb2; background: rgba(28,28,30,.55);
+  pointer-events: none;
+}
+.tile.checked { outline: 3px solid #0a84ff; outline-offset: 0; }
+.tile.checked .check { background: #0a84ff; border-color: #0a84ff; }
+.tile.checked .check::after {
+  content: ''; position: absolute; left: 8px; top: 4px; width: 6px; height: 11px;
+  border: solid #fff; border-width: 0 2.5px 2.5px 0; transform: rotate(42deg);
+}
+
+/* Full-screen preview */
+#preview {
+  position: fixed; inset: 0; z-index: 50; background: #000;
+  display: flex; align-items: center; justify-content: center;
+  touch-action: none;
+}
+#preview[hidden] { display: none; }
+#previewImg { max-width: 100%; max-height: 100%; object-fit: contain; -webkit-user-drag: none; user-select: none; -webkit-user-select: none; }
+#previewNum {
+  position: absolute; left: 50%; transform: translateX(-50%);
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  color: #aeaeb2; font-size: 13px; background: rgba(44,44,46,.85);
+  padding: 5px 12px; border-radius: 999px;
+}
+
+/* Import progress */
+#busy {
+  position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  z-index: 55; background: rgba(44,44,46,.96); border-radius: 18px;
+  padding: 18px 22px; display: flex; align-items: center; gap: 12px;
+  box-shadow: 0 10px 30px rgba(0,0,0,.5); font-size: 15px; color: #f5f5f7;
+}
+#busy[hidden] { display: none; }
+#busy .spinner {
+  width: 24px; height: 24px; border-radius: 50%;
+  border: 3px solid #48484a; border-top-color: #f5f5f7;
+  animation: spin .8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
 /* Subtle toast: never blocks touches, fades out on its own */
 #toast {
   position: fixed; left: 50%; transform: translateX(-50%);

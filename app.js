@@ -8,6 +8,8 @@ const A4 = { width: 595.28, height: 841.89 };
 
 let pages = [];           // { id, bytes:Uint8Array, rotation:0|90|180|270, thumb:string|null }
 let selectedId = null;
+let multiMode = false;
+let checked = new Set();
 let uid = 1;
 
 /* ---------- IndexedDB autosave (single work-in-progress) ---------- */
@@ -128,7 +130,7 @@ function render() {
   grid.innerHTML = '';
   pages.forEach((p, i) => {
     const tile = document.createElement('div');
-    tile.className = 'tile' + (p.id === selectedId ? ' selected' : '');
+    tile.className = 'tile' + (p.id === selectedId && !multiMode ? ' selected' : '') + (multiMode && checked.has(p.id) ? ' checked' : '');
     tile.dataset.id = String(p.id);
     tile.dataset.index = String(i);
     const img = document.createElement('img');
@@ -139,6 +141,11 @@ function render() {
     num.textContent = String(i + 1);
     tile.appendChild(img);
     tile.appendChild(num);
+    if (multiMode) {
+      const chk = document.createElement('span');
+      chk.className = 'check';
+      tile.appendChild(chk);
+    }
     attachTileGestures(tile);
     grid.appendChild(tile);
     if (!p.thumb) {
@@ -159,7 +166,25 @@ function render() {
 }
 
 function updateToolbar() {
-  $('toolbar').hidden = selectedIndex() < 0;
+  const bar = $('toolbar');
+  if (multiMode) {
+    bar.hidden = pages.length === 0;
+    $('addSheet').hidden = true;
+    $('btnPreview').style.display = 'none';
+    $('btnDuplicate').style.display = 'none';
+    $('btnAdd').style.display = 'none';
+    $('btnMulti').classList.add('active');
+    $('btnDelete').classList.toggle('dim', checked.size === 0);
+    $('btnRotate').classList.toggle('dim', checked.size === 0);
+    return;
+  }
+  $('btnPreview').style.display = '';
+  $('btnDuplicate').style.display = '';
+  $('btnAdd').style.display = '';
+  $('btnMulti').classList.remove('active');
+  $('btnDelete').classList.remove('dim');
+  $('btnRotate').classList.remove('dim');
+  bar.hidden = selectedIndex() < 0;
   if (selectedIndex() < 0) $('addSheet').hidden = true;
 }
 
@@ -186,6 +211,7 @@ function attachTileGestures(tile) {
   tile.addEventListener('touchmove', (e) => { if (dragging) e.preventDefault(); }, { passive: false });
 
   tile.addEventListener('pointerdown', (e) => {
+    if (multiMode) { moved = false; dragging = false; return; }
     startX = lastX = e.clientX; startY = lastY = e.clientY; moved = false; dragging = false;
     pressTimer = setTimeout(() => {
       dragging = true;
@@ -261,6 +287,11 @@ function attachTileGestures(tile) {
     }
     if (!moved && e.type === 'pointerup') {
       const id = Number(tile.dataset.id);
+      if (multiMode) {
+        if (checked.has(id)) checked.delete(id); else checked.add(id);
+        render();
+        return;
+      }
       selectedId = (selectedId === id) ? null : id;
       render();
     }
@@ -274,11 +305,26 @@ function attachTileGestures(tile) {
    (on iOS the Photos picker delivers files in selection order).
    No sorting is applied; conversion runs strictly one file at a time
    so completion order can never shuffle the pages. */
-async function pagesFromImages(fileList) {
+async function pagesFromImages(fileList, onProgress) {
+  const files = Array.from(fileList);
   const out = [];
-  for (const f of Array.from(fileList)) out.push(await pageFromImage(f));
+  for (let i = 0; i < files.length; i++) {
+    out.push(await pageFromImage(files[i]));
+    if (onProgress) onProgress(i + 1, files.length);
+  }
   return out;
 }
+
+/* ---------- Import progress ---------- */
+let importing = false;
+function showBusy(total) {
+  $('busy').hidden = false;
+  $('busyCount').textContent = total > 1 ? '0 / ' + total : '';
+}
+function updateBusy(done, total) {
+  if (total > 1) $('busyCount').textContent = done + ' / ' + total;
+}
+function hideBusy() { $('busy').hidden = true; }
 
 /* ---------- Insert helper ---------- */
 function insertAt(newPages) {
@@ -297,24 +343,32 @@ $('btnImages').addEventListener('click', () => $('fileImages').click());
 
 $('filePdf').addEventListener('change', async (e) => {
   const f = e.target.files[0]; e.target.value = '';
-  if (!f) return;
-  pages = await splitPdf(await f.arrayBuffer());
-  selectedId = null;
-  autosave(); render();
+  if (!f || importing) return;
+  importing = true; showBusy(0);
+  try {
+    pages = await splitPdf(await f.arrayBuffer());
+    selectedId = null; multiMode = false; checked.clear();
+    autosave(); render();
+  } catch (_) { toast('開けませんでした'); }
+  finally { importing = false; hideBusy(); }
 });
 $('fileImages').addEventListener('change', async (e) => {
   // Copy the FileList BEFORE clearing the input: e.target.files is a live
   // list, and setting value='' empties it in place.
   const files = Array.from(e.target.files); e.target.value = '';
-  if (!files.length) return;
-  pages = await pagesFromImages(files);
-  selectedId = null;
-  autosave(); render();
+  if (!files.length || importing) return;
+  importing = true; showBusy(files.length);
+  try {
+    pages = await pagesFromImages(files, updateBusy);
+    selectedId = null; multiMode = false; checked.clear();
+    autosave(); render();
+  } catch (_) { toast('追加できませんでした'); }
+  finally { importing = false; hideBusy(); }
 });
 
 /* ---------- Top bar ---------- */
 $('btnClose').addEventListener('click', () => {
-  pages = []; selectedId = null;
+  pages = []; selectedId = null; multiMode = false; checked.clear();
   autosave(); render();
 });
 
@@ -343,28 +397,43 @@ $('btnShare').addEventListener('click', async () => {
 
 /* ---------- Bottom toolbar ---------- */
 let undoInfo = null, undoTimer = null;
-function showUndo(page, index) {
-  undoInfo = { page, index };
+function showUndo(items) {
+  undoInfo = { items };
   $('btnUndo').hidden = false;
   clearTimeout(undoTimer);
   undoTimer = setTimeout(() => { $('btnUndo').hidden = true; undoInfo = null; }, 5000);
 }
 $('btnUndo').addEventListener('click', () => {
   if (!undoInfo) return;
-  pages.splice(Math.min(undoInfo.index, pages.length), 0, undoInfo.page);
-  selectedId = undoInfo.page.id;
+  const items = undoInfo.items.slice().sort((a, b) => a.index - b.index);
+  for (const it of items) pages.splice(Math.min(it.index, pages.length), 0, it.page);
+  selectedId = items.length ? items[0].page.id : null;
   undoInfo = null;
   $('btnUndo').hidden = true;
   autosave(); render();
 });
 
 $('btnDelete').addEventListener('click', () => {
+  if (multiMode) {
+    if (!checked.size) return;
+    const items = [];
+    pages = pages.filter((p, i) => {
+      if (checked.has(p.id)) { items.push({ page: p, index: i }); return false; }
+      return true;
+    });
+    checked.clear();
+    multiMode = false;
+    selectedId = null;
+    autosave(); render();
+    showUndo(items);
+    return;
+  }
   const idx = selectedIndex();
   if (idx < 0) return;
   const [removed] = pages.splice(idx, 1);
   selectedId = null;
   autosave(); render();
-  showUndo(removed, idx);
+  showUndo([{ page: removed, index: idx }]);
 });
 
 $('btnDuplicate').addEventListener('click', () => {
@@ -378,12 +447,76 @@ $('btnDuplicate').addEventListener('click', () => {
 });
 
 $('btnRotate').addEventListener('click', () => {
+  if (multiMode) {
+    if (!checked.size) return;
+    pages.forEach((p) => {
+      if (checked.has(p.id)) { p.rotation = (p.rotation + 90) % 360; p.thumb = null; }
+    });
+    autosave(); render();
+    return;
+  }
   const idx = selectedIndex();
   if (idx < 0) return;
   const p = pages[idx];
   p.rotation = (p.rotation + 90) % 360;
   p.thumb = null;
   autosave(); render();
+});
+
+$('btnMulti').addEventListener('click', () => {
+  multiMode = !multiMode;
+  checked.clear();
+  if (multiMode && selectedId !== null) checked.add(selectedId);
+  render();
+});
+
+/* ---------- Preview ---------- */
+let previewIndex = -1;
+async function renderPreview() {
+  const p = pages[previewIndex];
+  if (!p) return;
+  // Show the thumbnail immediately so the preview is never blank while
+  // the high-resolution render runs.
+  if (p.thumb) $('previewImg').src = p.thumb;
+  $('previewNum').textContent = (previewIndex + 1) + ' / ' + pages.length;
+  const task = pdfjsLib.getDocument({ data: p.bytes.slice(0) });
+  const pdf = await task.promise;
+  const pg = await pdf.getPage(1);
+  const base = pg.getViewport({ scale: 1, rotation: p.rotation });
+  const scale = Math.min(1400 / base.width, 1800 / base.height);
+  const viewport = pg.getViewport({ scale, rotation: p.rotation });
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.ceil(viewport.width);
+  canvas.height = Math.ceil(viewport.height);
+  await pg.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+  if (pages[previewIndex] === p) {
+    $('previewImg').src = canvas.toDataURL('image/jpeg', 0.85);
+    $('previewNum').textContent = (previewIndex + 1) + ' / ' + pages.length;
+  }
+  await pdf.destroy();
+}
+function openPreview(i) {
+  previewIndex = i;
+  $('preview').hidden = false;
+  renderPreview().catch((e) => console.error(e));
+}
+function closePreview() { $('preview').hidden = true; previewIndex = -1; }
+$('btnPreview').addEventListener('click', () => {
+  const i = selectedIndex();
+  if (i >= 0) openPreview(i);
+});
+let pvX = null, pvY = null;
+$('preview').addEventListener('pointerdown', (e) => { e.preventDefault(); pvX = e.clientX; pvY = e.clientY; });
+$('preview').addEventListener('pointerup', (e) => {
+  if (pvX === null) return;
+  const dx = e.clientX - pvX, dy = e.clientY - pvY;
+  pvX = pvY = null;
+  if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy)) {
+    const next = previewIndex + (dx < 0 ? 1 : -1);
+    if (next >= 0 && next < pages.length) { previewIndex = next; renderPreview().catch((e) => console.error(e)); }
+    return;
+  }
+  if (Math.abs(dx) <= 10 && Math.abs(dy) <= 10) closePreview();
 });
 
 /* ---------- Add sheet ---------- */
@@ -407,13 +540,21 @@ $('addPdf').addEventListener('click', () => { closeAddSheet(); $('filePdfAdd').c
 
 $('fileImageAdd').addEventListener('change', async (e) => {
   const files = Array.from(e.target.files); e.target.value = '';
-  if (!files.length) return;
-  insertAt(await pagesFromImages(files));
+  if (!files.length || importing) return;
+  importing = true; showBusy(files.length);
+  try {
+    insertAt(await pagesFromImages(files, updateBusy));
+  } catch (_) { toast('追加できませんでした'); }
+  finally { importing = false; hideBusy(); }
 });
 $('filePdfAdd').addEventListener('change', async (e) => {
   const f = e.target.files[0]; e.target.value = '';
-  if (!f) return;
-  insertAt(await splitPdf(await f.arrayBuffer()));
+  if (!f || importing) return;
+  importing = true; showBusy(0);
+  try {
+    insertAt(await splitPdf(await f.arrayBuffer()));
+  } catch (_) { toast('追加できませんでした'); }
+  finally { importing = false; hideBusy(); }
 });
 
 /* ---------- Restore work-in-progress ---------- */
@@ -435,7 +576,7 @@ if ('serviceWorker' in navigator) {
 }
 
 /* ---------- Version label + tap-to-update ---------- */
-const APP_VERSION = 'v6';
+const APP_VERSION = 'v7';
 document.querySelectorAll('.verBtn').forEach((b) => { b.textContent = APP_VERSION; });
 
 let toastTimer = null;
