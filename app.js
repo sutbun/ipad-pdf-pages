@@ -270,6 +270,16 @@ function attachTileGestures(tile) {
   tile.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 
+/* Bulk image import keeps the picker's delivery order exactly as-is
+   (on iOS the Photos picker delivers files in selection order).
+   No sorting is applied; conversion runs strictly one file at a time
+   so completion order can never shuffle the pages. */
+async function pagesFromImages(fileList) {
+  const out = [];
+  for (const f of Array.from(fileList)) out.push(await pageFromImage(f));
+  return out;
+}
+
 /* ---------- Insert helper ---------- */
 function insertAt(newPages) {
   const idx = selectedIndex();
@@ -425,7 +435,7 @@ if ('serviceWorker' in navigator) {
 }
 
 /* ---------- Version label + tap-to-update ---------- */
-const APP_VERSION = 'v5';
+const APP_VERSION = 'v6';
 document.querySelectorAll('.verBtn').forEach((b) => { b.textContent = APP_VERSION; });
 
 let toastTimer = null;
