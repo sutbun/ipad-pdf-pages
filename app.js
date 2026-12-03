@@ -383,6 +383,7 @@ $('fileImages').addEventListener('change', async (e) => {
 /* ---------- Top bar ---------- */
 $('btnClose').addEventListener('click', () => {
   pages = []; selectedId = null; multiMode = false; checked.clear();
+  hideShareReady();
   autosave(); render();
 });
 
@@ -430,12 +431,41 @@ function downloadFile(file) {
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
-async function shareFiles(files) {
-  if (navigator.canShare && navigator.canShare({ files })) {
-    try { await navigator.share({ files }); } catch (_) { /* cancelled */ }
-  } else {
+let pendingShareFiles = null;
+function showShareReady(files) {
+  pendingShareFiles = files;
+  $('shareReady').hidden = false;
+}
+function hideShareReady() {
+  pendingShareFiles = null;
+  $('shareReady').hidden = true;
+}
+$('btnShareReady').addEventListener('click', async () => {
+  const files = pendingShareFiles;
+  hideShareReady();
+  if (!files) return;
+  // Called directly from this tap, so the share sheet has a fresh user gesture.
+  try { await navigator.share({ files }); }
+  catch (e) {
+    if (e && e.name === 'AbortError') return;
     files.forEach(downloadFile);
   }
+});
+$('btnShareReadyClose').addEventListener('click', hideShareReady);
+
+async function shareFiles(files) {
+  if (navigator.canShare && navigator.canShare({ files })) {
+    try { await navigator.share({ files }); return; }
+    catch (e) {
+      if (e && e.name === 'AbortError') return; // user cancelled the sheet
+      // iOS only allows the share sheet right after a tap. A long build
+      // (compression / image export) uses up that window, so the call is
+      // rejected: fall back to a "共有する" button the user taps to share.
+      showShareReady(files);
+      return;
+    }
+  }
+  files.forEach(downloadFile);
 }
 
 function closeShareSheet() { $('shareSheet').hidden = true; }
@@ -815,7 +845,7 @@ if ('serviceWorker' in navigator) {
 }
 
 /* ---------- Version label + tap-to-update ---------- */
-const APP_VERSION = 'v12';
+const APP_VERSION = 'v13';
 document.querySelectorAll('.verBtn').forEach((b) => { b.textContent = APP_VERSION; });
 
 let toastTimer = null;
